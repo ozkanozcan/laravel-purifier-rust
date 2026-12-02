@@ -1,6 +1,6 @@
 # laravel-purifier
 
-> Part of **OzSuite**, open-source packages for Laravel Rust by Özkan Özcan. See [all OzSuite packages](https://github.com/ozkanozcan/laravel-rust-packages).
+> Part of **OzSuite**, open-source packages for Laravel Rust by Özkan Özcan. A community package, not an official Laravel package. See [all OzSuite packages](https://github.com/ozkanozcan/laravel-rust-packages).
 
 HTML sanitizing for [Laravel Rust](https://laravel.com/rust): named profiles, allowed tags, attributes, classes and
 URL schemes, safe links, request input helpers and a `purify` view filter. It is the Rust counterpart of the PHP
