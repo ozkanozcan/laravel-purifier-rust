@@ -1,0 +1,34 @@
+[package]
+name = "laravel-purifier"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+authors = ["Özkan Özcan"]
+description = "OzSuite: HTML sanitizing for Laravel Rust: named profiles, allowed tags, attributes and URL schemes, link rel handling, request input helpers and a view filter"
+repository = "https://github.com/ozkanozcan/laravel-purifier-rust"
+documentation = "https://docs.rs/laravel-purifier"
+readme = "README.md"
+keywords = ["laravel", "html", "sanitize", "xss", "ozsuite"]
+categories = ["web-programming", "text-processing"]
+include = ["src/**", "examples/**", "tests/**", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE"]
+
+[features]
+default = ["laravel", "minijinja"]
+# The Laravel Rust integration: config section, service provider and request input helpers.
+laravel = ["dep:laravel-rust"]
+# Adds the `purify` filter to the framework's MiniJinja views (needs `laravel`).
+minijinja = ["laravel", "laravel-rust/minijinja"]
+
+[dependencies]
+# html5ever based sanitizer with an allow-list model; does the actual parsing and cleaning.
+ammonia = "4"
+laravel-rust = { version = "0.1", default-features = false, optional = true }
+thiserror = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[example]]
+name = "purify"
+required-features = ["laravel"]
