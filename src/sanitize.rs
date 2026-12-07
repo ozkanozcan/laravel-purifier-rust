@@ -6,6 +6,7 @@ use ammonia::{Builder, UrlRelative};
 
 use crate::options::{Mode, RelativeUrls, Target};
 use crate::profile::{ANY_TAG, Profile, StrMap, StrSet};
+use crate::rel::{self, Decision, RelFilter};
 
 /// Tags that are never allowed, whatever the profile says.
 const BLOCKED_TAGS: &[&str] = &[
@@ -84,9 +85,6 @@ pub(crate) fn clean(profile: &Profile, html: &str) -> String {
 }
 
 fn run(profile: &Profile, html: &str) -> String {
-    let rel = profile.effective_rel();
-    let mut builder = Builder::empty();
-
     let tags: StrSet<'_> = profile
         .tags
         .iter()
@@ -153,6 +151,25 @@ fn run(profile: &Profile, html: &str) -> String {
     }
     tag_attributes.retain(|_, list| !list.is_empty());
 
+    // Per-link `rel` rules (an external value, kept author tokens) need the `link_rel` slot, see
+    // the `rel` module. Without them the plain `link_rel` of the sanitizer is enough.
+    let authored = if RelFilter::keeps_tokens(profile) {
+        RelFilter::harvest(profile, &tags, &clean_content, html)
+    } else {
+        Vec::new()
+    };
+    let rel_filter = if tags.contains("a") {
+        RelFilter::new(profile, authored)
+    } else {
+        None
+    };
+    let rel = match rel_filter {
+        Some(_) => Some(rel::SLOT.to_owned()),
+        None => profile.effective_rel(),
+    };
+
+    let mut builder = Builder::empty();
+
     let schemes: StrSet<'_> = profile
         .url_schemes
         .iter()
@@ -174,7 +191,17 @@ fn run(profile: &Profile, html: &str) -> String {
             RelativeUrls::Allow => UrlRelative::PassThrough,
             RelativeUrls::Deny => UrlRelative::Deny,
         })
-        .attribute_filter(|_, attribute, value| {
+        .attribute_filter(move |element, attribute, value| {
+            if element == "a"
+                && let Some(filter) = &rel_filter
+            {
+                match filter.filter(attribute, value) {
+                    Decision::Pass => {}
+                    Decision::Value(value) => return Some(value),
+                    Decision::Drop => return None,
+                }
+            }
+
             if attribute == "style" && !style_is_safe(value) {
                 None
             } else {
@@ -198,7 +225,15 @@ fn run(profile: &Profile, html: &str) -> String {
         }
     }
 
-    builder.clean(html).to_string()
+    let output = builder.clean(html).to_string();
+
+    // The slot is always replaced by the filter. Should a future sanitizer release stop handing it
+    // to the filter, the marker is removed here so it can never reach a page.
+    if output.contains(rel::SLOT) {
+        return output.replace(&format!(" rel=\"{}\"", rel::SLOT), "");
+    }
+
+    output
 }
 
 /// Turn every tag the profile does not allow into visible text by escaping its `<`.

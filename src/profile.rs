@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::options::{Mode, RelativeUrls, Target};
-use crate::sanitize;
+use crate::{rel, sanitize};
 
 /// The attribute list key for attributes allowed on every tag, and the class list key for classes
 /// allowed on every tag.
@@ -13,6 +13,10 @@ pub const ANY_TAG: &str = "*";
 /// [`Purifier::profile`](crate::Purifier::profile). The presets ([`Profile::standard`],
 /// [`Profile::strict`], [`Profile::comment`], [`Profile::rich_text`], [`Profile::text`]) are
 /// starting points; every setter replaces or extends them.
+///
+/// Links get a `rel` from [`Profile::link_rel`] (every link, `noopener noreferrer` by default),
+/// or from [`Profile::external_link_rel`] and [`Profile::internal_hosts`] (external links only);
+/// [`Profile::keep_rel`] keeps allow-listed tokens of an author's `rel`.
 ///
 /// Some things are never allowed, whatever the profile says: `script`, `style`, `iframe`,
 /// `object`, `embed`, `svg`, `math` and similar containers, `on*` event attributes, `srcdoc`, and
@@ -26,6 +30,9 @@ pub struct Profile {
     pub(crate) url_schemes: BTreeSet<String>,
     pub(crate) style_properties: BTreeSet<String>,
     pub(crate) link_rel: Option<String>,
+    pub(crate) external_link_rel: Option<String>,
+    pub(crate) internal_hosts: BTreeSet<String>,
+    pub(crate) keep_rel: BTreeSet<String>,
     pub(crate) nofollow: bool,
     pub(crate) target: Target,
     pub(crate) mode: Mode,
@@ -65,6 +72,9 @@ impl Profile {
             url_schemes: BTreeSet::new(),
             style_properties: BTreeSet::new(),
             link_rel: Some("noopener noreferrer".to_owned()),
+            external_link_rel: None,
+            internal_hosts: BTreeSet::new(),
+            keep_rel: BTreeSet::new(),
             nofollow: false,
             target: Target::Strip,
             mode: Mode::Strip,
@@ -369,10 +379,107 @@ impl Profile {
     }
 
     /// The `rel` value forced onto every link; `None` leaves `rel` alone (it is still removed
-    /// from the input). Defaults to `noopener noreferrer`.
+    /// from the input unless [`Profile::keep_rel`] keeps some of it). Defaults to
+    /// `noopener noreferrer`.
+    ///
+    /// Ignored while [`Profile::external_link_rel`] is set: that setting decides which links get
+    /// a `rel`, so the profile no longer has a value for "every link".
     #[must_use]
     pub fn link_rel(mut self, rel: Option<&str>) -> Self {
         self.link_rel = rel.map(str::to_owned);
+        self
+    }
+
+    /// The `rel` value for external links only, such as `noopener`. Internal links get no `rel`
+    /// from the profile. `None` (the default) and an empty value turn the feature off.
+    ///
+    /// A link is internal when its `href` is relative (`/a`, `a/b`, `?q=1`, `#top`), when it is a
+    /// `mailto:` or `tel:` link, or when it is an absolute URL (`http`, `https`, `ftp`, `//host/x`)
+    /// whose host is in [`Profile::internal_hosts`]. Every other link is external, including any
+    /// `href` that cannot be parsed and any scheme without a host (`data:`). A link without an
+    /// `href` is not a link and gets no external value.
+    ///
+    /// Setting this replaces [`Profile::link_rel`]: its value (the default `noopener noreferrer`
+    /// included) is not applied to any link, so there is no need to call `link_rel(None)`.
+    /// [`Profile::nofollow`] still adds `nofollow` to every link, and a link that ends up with
+    /// `target="_blank"` always gets `noopener`, internal or not. Author `rel` values are removed
+    /// unless [`Profile::keep_rel`] keeps some of them.
+    ///
+    /// ```
+    /// use laravel_purifier::Profile;
+    ///
+    /// let profile = Profile::standard()
+    ///     .external_link_rel(Some("noopener"))
+    ///     .internal_hosts(["example.com", "www.example.com"]);
+    ///
+    /// assert_eq!(
+    ///     profile.clean(r#"<a href="https://other.test/">a</a> <a href="https://WWW.Example.com/b">b</a> <a href="/c">c</a>"#),
+    ///     r#"<a href="https://other.test/" rel="noopener">a</a> <a href="https://WWW.Example.com/b">b</a> <a href="/c">c</a>"#,
+    /// );
+    /// ```
+    #[must_use]
+    pub fn external_link_rel(mut self, rel: Option<&str>) -> Self {
+        self.external_link_rel = rel
+            .filter(|rel| !rel.trim().is_empty())
+            .map(|rel| rel.trim().to_owned());
+        self
+    }
+
+    /// The hosts that count as internal for [`Profile::external_link_rel`], such as
+    /// `["example.com", "www.example.com"]`. Replaces the list. Hosts are compared exactly (no
+    /// wildcards, so list `www.` separately), without case, ports or a trailing dot. Only the host
+    /// counts: `https://example.com:8080/` is internal when `example.com` is listed. Has no effect
+    /// without `external_link_rel`.
+    #[must_use]
+    pub fn internal_hosts<I, S>(mut self, hosts: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.internal_hosts = hosts
+            .into_iter()
+            .map(|host| rel::normalize_host(host.as_ref()))
+            .filter(|host| !host.is_empty())
+            .collect();
+        self
+    }
+
+    /// Keep these tokens of an author's `rel` attribute, such as
+    /// `["noopener", "noreferrer", "nofollow", "ugc", "sponsored"]`. Replaces the list; an empty
+    /// list (the default) removes every author `rel`, as before.
+    ///
+    /// The `rel` value is split at ASCII whitespace and compared without case. Tokens that are not
+    /// listed are dropped, and so is anything that is not separated by whitespace (`a,b` is one
+    /// token). Kept tokens are written lowercase, after the profile's own value
+    /// ([`Profile::link_rel`] or [`Profile::external_link_rel`]), without duplicates. When no token
+    /// is left and the profile adds none, the attribute is not written. Nothing else about the
+    /// link changes: no attribute, tag or URL scheme that the profile does not allow is let
+    /// through, and `target="_blank"` still gets `noopener`.
+    ///
+    /// List only tokens you trust an author with. `opener` is the one that weakens a link.
+    ///
+    /// ```
+    /// use laravel_purifier::Profile;
+    ///
+    /// let profile = Profile::standard()
+    ///     .link_rel(None)
+    ///     .keep_rel(["nofollow", "ugc"]);
+    ///
+    /// assert_eq!(
+    ///     profile.clean(r#"<a href="https://a.test" rel="NoFollow me ugc">a</a>"#),
+    ///     r#"<a href="https://a.test" rel="nofollow ugc">a</a>"#,
+    /// );
+    /// ```
+    #[must_use]
+    pub fn keep_rel<I, S>(mut self, tokens: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.keep_rel = tokens
+            .into_iter()
+            .flat_map(|item| rel::tokens(item.as_ref()).collect::<Vec<_>>())
+            .collect();
         self
     }
 
@@ -462,6 +569,11 @@ impl Profile {
     #[must_use]
     pub fn clean(&self, html: &str) -> String {
         sanitize::clean(self, html)
+    }
+
+    /// Whether `rel` needs per-link decisions: an external value or kept author tokens.
+    pub(crate) fn rel_hook(&self) -> bool {
+        self.external_link_rel.is_some() || !self.keep_rel.is_empty()
     }
 
     /// The `rel` value that links get, if any.

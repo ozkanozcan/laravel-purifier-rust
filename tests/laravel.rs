@@ -136,6 +136,36 @@ async fn an_unknown_default_profile_fails_resolution() {
     );
 }
 
+#[laravel::test]
+async fn link_rel_options_work_on_code_profiles_and_survive_the_global_switches() {
+    let app = configure()
+        .with_envs([("PURIFIER_NOFOLLOW", "true"), ("PURIFIER_MODE", "strip")])
+        .with_config(|config, env| {
+            // Hosts that depend on the environment come from the environment in code.
+            let host = env.get("SITE_HOST").unwrap_or_else(|| "example.com".to_owned());
+
+            config.section_mut::<PurifierConfig>().profiles.insert(
+                "site".to_owned(),
+                Profile::standard()
+                    .external_link_rel(Some("noopener"))
+                    .internal_hosts([host.as_str()])
+                    .keep_rel(["ugc"]),
+            );
+        })
+        .create();
+    let purifier = app.resolve::<Purifier>().await;
+
+    assert_eq!(
+        purifier
+            .clean_with(
+                "<a href=\"https://other.test\" rel=\"ugc evil\" onclick=\"x()\">o</a><a href=\"https://example.com/x\">i</a>",
+                "site"
+            )
+            .unwrap_or_default(),
+        "<a href=\"https://other.test\" rel=\"noopener nofollow ugc\">o</a><a href=\"https://example.com/x\" rel=\"nofollow\">i</a>"
+    );
+}
+
 #[cfg(feature = "minijinja")]
 mod views {
     use laravel::view::view;
@@ -163,6 +193,40 @@ mod views {
         );
         assert!(!html.contains("script"));
         assert!(!html.contains("onclick"));
+
+        Ok(())
+    }
+
+    fn with_site_profile() -> Application {
+        configure()
+            .with_config(|config, _| {
+                config.section_mut::<PurifierConfig>().profiles.insert(
+                    "site".to_owned(),
+                    Profile::standard()
+                        .external_link_rel(Some("noopener"))
+                        .internal_hosts(["example.com"])
+                        .keep_rel(["ugc"]),
+                );
+            })
+            .with_views(|views, _| {
+                views.namespace("purifier", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/views"));
+            })
+            .create()
+    }
+
+    #[laravel::test(app = with_site_profile)]
+    async fn the_purify_filter_uses_profiles_with_link_rel_options() -> laravel::Result<()> {
+        let html = view(
+            "purifier::site",
+            data! { body => "<a href=\"https://other.test\" rel=\"ugc\">o</a> <a href=\"https://example.com/x\" rel=\"ugc evil\">i</a> <a href=\"/p\">p</a>" },
+        )
+        .render()?
+        .into_string();
+
+        assert_eq!(
+            html.trim(),
+            "<div class=\"site\"><a href=\"https://other.test\" rel=\"noopener ugc\">o</a> <a href=\"https://example.com/x\" rel=\"ugc\">i</a> <a href=\"/p\">p</a></div>"
+        );
 
         Ok(())
     }

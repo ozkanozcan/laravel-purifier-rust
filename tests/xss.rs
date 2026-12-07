@@ -94,6 +94,16 @@ const FORBIDDEN: &[&str] = &[
     "srcset",
 ];
 
+const REL_TOKENS: [&str; 7] = [
+    "noopener",
+    "noreferrer",
+    "nofollow",
+    "ugc",
+    "sponsored",
+    "onclick",
+    "javascript:alert(1)",
+];
+
 fn profiles() -> Vec<(&'static str, Profile)> {
     vec![
         ("standard", Profile::standard()),
@@ -112,6 +122,32 @@ fn profiles() -> Vec<(&'static str, Profile)> {
                 .add_attributes("*", ["onclick", "onerror", "onload", "srcdoc", "formaction", "rel"])
                 .add_attributes("a", ["onfocus", "rel", "target"])
                 .url_schemes(["http", "https", "javascript", "vbscript"]),
+        ),
+        // The per-link `rel` options, alone and in the hostile configuration.
+        (
+            "external-rel",
+            Profile::standard()
+                .external_link_rel(Some("noopener"))
+                .internal_hosts(["a.test", "evil.test"]),
+        ),
+        ("keep-rel", Profile::standard().link_rel(None).keep_rel(REL_TOKENS)),
+        (
+            "rich-text+rel-options",
+            Profile::rich_text()
+                .mode(Mode::Escape)
+                .external_link_rel(Some("noopener"))
+                .internal_hosts(["a.test"])
+                .keep_rel(REL_TOKENS),
+        ),
+        (
+            "hostile-config+rel-options",
+            Profile::rich_text()
+                .add_tags(["script", "style", "svg", "iframe", "math", "object"])
+                .add_attributes("*", ["onclick", "onerror", "onload", "srcdoc", "formaction", "rel"])
+                .add_attributes("a", ["onfocus", "rel", "target"])
+                .url_schemes(["http", "https", "javascript", "vbscript"])
+                .external_link_rel(Some("noopener"))
+                .keep_rel(REL_TOKENS),
         ),
     ]
 }

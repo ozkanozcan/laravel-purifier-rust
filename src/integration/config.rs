@@ -21,6 +21,20 @@ use crate::purifier::Purifier;
 ///     );
 /// })
 /// ```
+///
+/// Profiles take every `Profile` setting, the link `rel` ones included. There are no environment
+/// variables for them; read the host list from the environment where the profile is built:
+///
+/// ```ignore
+/// Application::configure().with_config(|config, env| {
+///     let host: String = env.get("SITE_HOST").unwrap_or_else(|| "example.com".to_owned());
+///
+///     config.section_mut::<PurifierConfig>().profiles.insert(
+///         "site".to_owned(),
+///         Profile::standard().external_link_rel(Some("noopener")).internal_hosts([host]),
+///     );
+/// })
+/// ```
 #[derive(Debug, Clone, Section)]
 pub struct PurifierConfig {
     /// The profile `Purifier::clean` uses.

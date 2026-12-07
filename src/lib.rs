@@ -26,6 +26,7 @@ mod error;
 mod options;
 mod profile;
 mod purifier;
+mod rel;
 mod sanitize;
 
 #[cfg(feature = "laravel")]

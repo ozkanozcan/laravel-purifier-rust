@@ -80,9 +80,61 @@ Application::configure().with_config(|config, _env| {
 | `text` | plain text | nothing: every tag is removed. |
 
 Everything is configurable on `Profile`: `tags`, `add_tags`, `remove_tags`, `attributes(tag, ..)` (`"*"` for every
-tag), `classes(tag, ..)`, `url_schemes`, `style_properties`, `link_rel`, `nofollow`, `target`
+tag), `classes(tag, ..)`, `url_schemes`, `style_properties`, `link_rel`, `external_link_rel`, `internal_hosts`, `keep_rel`, `nofollow`, `target`
 (`Strip`, `Keep`, `Blank`), `relative_urls`, `mode` (`Strip` or `Escape`), `strip_comments`, `id_prefix` and
 `max_length`.
+
+### Link `rel`
+
+By default every link gets `rel="noopener noreferrer"` and any `rel` the author wrote is removed. Two settings
+change that, both off in the presets:
+
+```rust
+use laravel_purifier::Profile;
+
+// Only links that leave the site get `rel="noopener"`.
+let site = Profile::standard()
+    .external_link_rel(Some("noopener"))
+    .internal_hosts(["example.com", "www.example.com"]);
+
+assert_eq!(
+    site.clean(r##"<a href="https://other.test/">a</a><a href="//WWW.Example.com/b">b</a><a href="/c">c</a><a href="#d">d</a>"##),
+    r##"<a href="https://other.test/" rel="noopener">a</a><a href="//WWW.Example.com/b">b</a><a href="/c">c</a><a href="#d">d</a>"##,
+);
+
+// Keep what the author wrote, if it is on the list.
+let ugc = Profile::comment().keep_rel(["nofollow", "ugc", "sponsored"]);
+
+assert_eq!(
+    ugc.clean(r#"<a href="https://a.test" rel="UGC me">a</a>"#),
+    r#"<a href="https://a.test" rel="noopener noreferrer nofollow ugc">a</a>"#,
+);
+```
+
+**Internal or external** (`external_link_rel`). A link is internal when its `href` is relative (`/a`, `a/b`, `?q=1`,
+`#top`), when it is a `mailto:` or `tel:` link (they open no page, so there is nothing to protect), or when it is an
+absolute `http`, `https` or `ftp` URL, or `//host/path`, whose host is in `internal_hosts`. Hosts are compared
+exactly, without case, port, user info or a trailing dot; there are no wildcards, so list `www.example.com` as well
+as `example.com`. Everything else is external: other hosts, look-alikes such as `example.com.evil.test`, schemes
+without a host such as `data:`, and anything that does not parse. The `href` is resolved with the same URL parser
+browsers follow, not by string matching. A link without an `href` is not a link and gets no external value.
+
+**With `link_rel`.** `external_link_rel` replaces `link_rel`: while it is set, `link_rel` (the default
+`noopener noreferrer` included) is not applied to any link, so there is nothing to switch off. `nofollow(true)` still
+adds `nofollow` to every link, and a link that ends up with `target="_blank"` always gets `noopener`, internal or
+not. `external_link_rel(None)` turns the feature off again.
+
+**Kept tokens** (`keep_rel`). The author's `rel` is split at ASCII whitespace and compared without case. Listed
+tokens are kept, written in lowercase after the profile's own value, without duplicates. Unlisted tokens are dropped,
+and so is anything not separated by whitespace (`nofollow,ugc` is one unknown token). If nothing is left and the
+profile adds nothing, no `rel` attribute is written. Keeping tokens never lets anything else through: tags,
+attributes and URL schemes are still checked by the profile, and `rel` is never kept on any other element. List only
+tokens you trust authors with; `opener` is the one that weakens a link. Both settings combine: the external value
+and the profile's `nofollow` come first, kept tokens last.
+
+Define such a profile in code like any other, including with `PurifierConfig`; there are no environment variables
+for it, because the host list belongs with the profile. Read it from the environment there if it differs per
+deployment: `.with_config(|config, env| ..)` receives the `env`.
 
 What can never be allowed, whatever the profile says: `script`, `style`, `iframe`, `object`, `embed`, `svg`, `math`,
 `template` and similar containers, `on*` attributes, `srcdoc`, and the `javascript:` and `vbscript:` schemes.
@@ -157,7 +209,8 @@ An unknown profile name is a render error.
 
 `cargo test` covers more than fifty XSS vectors (script tags, event handlers, `javascript:` and `data:` URLs, SVG and
 MathML tricks, style expressions, malformed nesting) against every preset and a hostile configuration, and checks
-that cleaning is idempotent. No test touches the network.
+that cleaning is idempotent. The link `rel` settings have their own tests, including the same vectors against
+every combination of them. No test touches the network.
 
 ## OzSuite packages
 

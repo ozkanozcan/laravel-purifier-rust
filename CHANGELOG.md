@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows
 [Semantic Versioning](https://semver.org/) (0.x releases may change the API between minor versions).
 
+## [0.1.3] - 2026-12-07
+
+### Added
+
+- `Profile::external_link_rel` and `Profile::internal_hosts`: a `rel` value for external links only. Relative
+  links, `mailto:` and `tel:` links and absolute links to a listed host (compared without case, port or trailing
+  dot; `//host/x`, backslash and whitespace tricks are resolved by the URL parser) are internal and get none.
+  Setting it replaces `link_rel` (including its default), `nofollow` still applies to every link, and a link with
+  `target="_blank"` always gets `noopener`.
+- `Profile::keep_rel`: keep the tokens of an author's `rel` that are on an allow-list (`noopener`, `noreferrer`,
+  `nofollow`, `ugc`, `sponsored` ...), written after the profile's own value; everything else is dropped, and
+  no empty `rel` is written. Off by default, so author `rel` is still removed.
+- Both settings work on profiles defined through `PurifierConfig` and in the `purify` view filter; no new
+  environment variables.
+
+### Changed
+
+- Nothing changes for existing profiles: the new settings are off in every preset and default output is identical.
+
 ## [0.1.2] - 2026-12-05
 
 ### Changed
