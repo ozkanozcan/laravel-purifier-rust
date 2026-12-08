@@ -9,7 +9,7 @@ packages [`mews/purifier`](https://github.com/mewebstudio/Purifier) and
 [`ammonia`](https://crates.io/crates/ammonia) sanitizer (html5ever parser, allow-list model). The core does not
 depend on the framework and also works in plain Rust.
 
-> **Beta notice.** Laravel Rust (`laravel-rust` 0.1.x and 0.2.x) is in beta and its API may change before 1.0. All framework
+> **Beta notice.** Laravel Rust (`laravel-rust` 0.1.x to 0.3.x) is in beta and its API may change before 1.0. All framework
 > code in this crate lives in the `integration` module behind the `laravel` feature, so a framework change only
 > touches that layer.
 

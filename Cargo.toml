@@ -1,6 +1,6 @@
 [package]
 name = "laravel-purifier"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -23,7 +23,7 @@ minijinja = ["laravel", "laravel-rust/minijinja"]
 [dependencies]
 # html5ever based sanitizer with an allow-list model; does the actual parsing and cleaning.
 ammonia = "4"
-laravel-rust = { version = ">=0.1, <0.3", default-features = false, optional = true }
+laravel-rust = { version = ">=0.1, <0.4", default-features = false, optional = true }
 thiserror = "2"
 
 [dev-dependencies]
